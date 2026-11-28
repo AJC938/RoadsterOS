@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoadsterOS simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Design plan
+   Subject: a class-presentation simulator of a car operating system; the audience watches a scenario play out.
+   Idea: a service-manual cutaway. The car seen from above, its real computers drawn as packaged chips on the floor
+   harness, messages as dots running along the buses. One bold element: the chip-level hardware illustration.
+   Colour: cool workshop concrete #E4E9E8, panel #F7F9F8, ink #162024, signal blue #1F6FEB for "working now",
+   green/amber/red reserved for status, graphite chips with gold pins.
+   Type: Barlow (automotive signage feel) for everything, Barlow Condensed only for labels printed on hardware. */
+:root{color-scheme:light dark;
+--bg:light-dark(#E4E9E8,#111618);--panel:light-dark(#F7F9F8,#192024);--panel2:light-dark(#ECF0EF,#212A2E);
+--ink:light-dark(#162024,#E8EEEE);--mute:light-dark(#52626A,#9DACB1);--line:light-dark(#C3CDCC,#33414A);
+--sig:light-dark(#1F6FEB,#5B9BFF);--ok:light-dark(#16865A,#3FC28A);--warn:light-dark(#B57300,#F0A93B);--fault:light-dark(#CF2A3E,#FF5D6E);
+--body:light-dark(#FDFEFE,#1D262A);--bodyline:light-dark(#46565C,#80929A);--glassc:light-dark(#DCE6EA,#26343C);--seat:light-dark(#D5DCDE,#2E3A40);
+--chip:#252E33;--chip2:#3A464D;--pin:#C5A35A;--pcb:#24443C;--trace:#3E6A5E;
+--hc:light-dark(#008C7A,#2BB3A3);--sc:light-dark(#5B63C9,#8A92F0);--nc:light-dark(#C25E1A,#D9803E);--irq:light-dark(#B03A73,#E06FA5);--idle:light-dark(#C9D0D3,#3A4449)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(26px,3vw,36px)}h2{font-size:clamp(21px,2vw,26px)}h3{font-size:18px;font-weight:600;margin-bottom:8px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(3vw,14px)}
+.mute{color:var(--mute)}
+header{padding:20px 0 12px}
+.hrow{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.sub{margin:4px 0 0;color:var(--mute);max-width:64ch}
+.views{display:flex;gap:4px;background:var(--panel2);padding:4px;border-radius:12px}
+.views a{color:var(--ink);text-decoration:none;font-weight:600;padding:10px 16px;border-radius:9px;min-height:44px;display:flex;align-items:center}
+.views a[aria-current]{background:var(--ink);color:var(--bg)}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sig);outline-offset:2px}
+.view{display:none;padding-bottom:40px}.view.on{display:block}
+.picker{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:6px 0 14px}
+.picker a{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:56px;font-weight:600;line-height:1.2;font-size:15px}
+.picker a b{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--panel2);font-size:15px}
+.picker a[aria-current]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.picker a[aria-current] b{background:var(--ink);color:var(--bg)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.sim{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(300px,1fr);gap:14px;align-items:start}
+.sim2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;margin-top:14px}
+#stage{width:100%;height:auto;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.panel{display:flex;flex-direction:column;gap:10px}
+.clock{display:flex;align-items:baseline;gap:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0}
+.clock b{font-size:clamp(30px,3.2vw,42px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+button{font:600 15px Barlow,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+.prog{display:flex;gap:3px}.prog i{flex:1;height:5px;border-radius:3px;background:var(--line)}.prog i.d{background:var(--ink)}
+.nowtext{font-size:19px;line-height:1.45;min-height:7.3em;margin:0}
+.stepn{font-size:14px;color:var(--mute)}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.steps li button{font:600 14px Barlow,sans-serif;min-height:36px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-variant-numeric:tabular-nums}
+.steps li.past button{background:var(--panel2);border-color:var(--panel2)}
+.steps li.now button{background:var(--sig);border-color:var(--sig);color:#fff}
+#cock{width:100%;height:auto;display:block;border-radius:10px}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:14px;padding:8px 10px;border-radius:8px;max-width:300px;display:none;z-index:9;line-height:1.4}
+/* stage */
+.comp .halo{fill:none;stroke:none;stroke-width:3}
+.comp[data-s=on] .halo{stroke:var(--sig);fill:color-mix(in srgb,var(--sig) 14%,transparent)}
+.comp[data-s=ok] .halo{stroke:var(--ok);fill:color-mix(in srgb,var(--ok) 12%,transparent)}
+.comp[data-s=warn] .halo{stroke:var(--warn);fill:color-mix(in srgb,var(--warn) 16%,transparent)}
+.comp[data-s=fault] .halo{stroke:var(--fault);fill:color-mix(in srgb,var(--fault) 16%,transparent);stroke-dasharray:6 4}
+.comp[data-s=off]{opacity:.35}
+.comp .lamp{fill:var(--idle)}
+.comp[data-s=on] .lamp{fill:var(--sig)}.comp[data-s=ok] .lamp{fill:var(--ok)}.comp[data-s=warn] .lamp{fill:var(--warn)}.comp[data-s=fault] .lamp{fill:var(--fault)}
+.wire{fill:none;stroke:var(--bodyline);stroke-width:2;opacity:.35;stroke-linejoin:round}
+.wire.on{stroke:var(--sig);opacity:1;stroke-width:3}
+.wire.off{opacity:.12}
+.lbl{font:600 17px "Barlow Condensed",Barlow,sans-serif;fill:var(--ink)}
+.lbls{font:500 15px "Barlow Condensed",Barlow,sans-serif;fill:var(--mute)}
+.on-chip{font:700 15px "Barlow Condensed",Barlow,sans-serif;fill:#F1F4F4}
+.on-chip2{font:500 12px "Barlow Condensed",Barlow,sans-serif;fill:#B9C4C8}
+.pk{fill:var(--sig);stroke:var(--panel);stroke-width:2}
+#stage.dark .carbody{fill:color-mix(in srgb,var(--body) 55%,#000)}
+/* instruments */
+.bar{display:flex;height:34px;border-radius:7px;overflow:hidden;background:var(--panel2);margin:8px 0}
+.bar i{display:block;height:100%;border-right:2px solid var(--panel);transition:opacity .3s}
+.rows{display:grid;gap:4px;font-size:15px}
+.rows div{display:grid;grid-template-columns:76px minmax(0,1fr) 22px;gap:8px;align-items:center}
+.rows div.dim{opacity:.4}
+.rows .n{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
+.kpis div{background:var(--panel2);border-radius:10px;padding:8px 10px}.kpis b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpis span{font-size:13px;color:var(--mute)}
+.cells{display:grid;gap:3px}
+.cells i{display:block;aspect-ratio:1;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
+.cells i.f{background:var(--sc);border-color:var(--sc)}.cells i.t{background:var(--fault);border-color:var(--fault)}.cells i.v{background:var(--ok);border-color:var(--ok)}
+.gfig{position:relative;height:300px}.gfig>svg{position:absolute;inset:0;width:100%;height:100%}
+.gfig.s{height:250px}
+.bcb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.bcb div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}.bcb div.new{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.bcb b{display:block;font-size:20px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--panel2)}
+.pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.pill.warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}.pill.fault{background:color-mix(in srgb,var(--fault) 16%,transparent);color:var(--fault)}.pill.on{background:color-mix(in srgb,var(--sig) 16%,transparent);color:var(--sig)}
+/* hardware */
+.hw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.hw svg{width:100%;height:auto;display:block}
+.mem{margin-top:14px}
+.memstrip{display:flex;height:40px;border-radius:6px 6px 0 0;overflow:hidden;border:2px solid var(--chip)}
+.memstrip i{display:block;height:100%;border-right:1px solid rgba(255,255,255,.5)}
+.fingers{height:10px;margin:0 6px;background:repeating-linear-gradient(90deg,var(--pin) 0 6px,transparent 6px 9px);border-radius:0 0 3px 3px}
+.memleg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 14px;font-size:14px;margin-top:8px}
+.memleg span{display:flex;gap:8px;align-items:baseline}.memleg b{font-variant-numeric:tabular-nums;min-width:4.2em;text-align:right}
+.ctrlrow{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 10px}
+label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+select{font:16px Barlow,sans-serif;min-height:44px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:13px;color:var(--mute);font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pass{color:var(--ok);font-weight:700}.fail{color:var(--fault);font-weight:700}
+.glegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}.glegend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+footer{color:var(--mute);font-size:13px;padding:10px 0 30px}
+.home{position:relative;min-height:100vh;min-height:100svh;background:radial-gradient(120% 80% at 55% 0%,#26343D 0%,#121A1F 55%,#0A0F12 100%);color:#EEF3F4;overflow:hidden;display:flex;flex-direction:column}
+.hwrap{flex:1;display:grid;grid-template-rows:auto 1fr auto;max-width:1320px;width:100%;margin:0 auto;padding:clamp(20px,4vw,48px) max(3vw,14px) 24px;gap:10px}
+.wm{font:700 clamp(58px,10vw,136px)/.9 "Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em;margin:0}
+.wm span{color:#5B9BFF}
+.hlede{font-size:clamp(17px,1.6vw,21px);color:#B8C5CA;max-width:46ch;margin:14px 0 0}
+.htop{display:flex;flex-direction:column;align-items:center;text-align:center;gap:22px}
+.hbtns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:10px 22px;border-radius:12px;font:600 17px Barlow,sans-serif;text-decoration:none;background:#EEF3F4;color:#0E1418;border:1px solid #EEF3F4}
+.btn.ghost{background:transparent;color:#EEF3F4;border-color:#55646C}
+.btn:focus-visible{outline:3px solid #5B9BFF;outline-offset:3px}
+.carwrap{display:flex;align-items:center;justify-content:center;min-height:0}
+#car{width:min(100%,1180px);height:auto;max-height:44vh;transition:transform .6s cubic-bezier(.5,0,.2,1),opacity .6s}
+.home.intro #car{transform:translateX(-14%);opacity:0}
+.home.leaving #car{transform:translateX(22%);opacity:0}
+@keyframes sp{to{transform:rotate(360deg)}}.home.leaving .spin{animation:sp .5s linear infinite}
+.hstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#2A363D;border:1px solid #2A363D;border-radius:14px;overflow:hidden}
+.hstats div{background:#10171B;padding:14px 16px}.hstats b{display:block;font:700 clamp(24px,2.6vw,34px)/1.1 Barlow,sans-serif;font-variant-numeric:tabular-nums}.hstats span{font-size:14px;color:#94A3A9}
+.scope{font-size:14px;color:#8C9AA0;margin:10px 0 0;text-align:center}
+.boot{position:absolute;inset:0;z-index:5;background:#05080A;display:grid;place-items:center;transition:opacity .5s}
+.boot.done{opacity:0;pointer-events:none}
+.bootin{width:min(560px,88vw)}
+.bootin .wm{font-size:clamp(44px,7vw,72px);margin-bottom:18px}
+#bootlog{list-style:none;margin:0;padding:0;font-size:15px;color:#9FB0B6;min-height:13.5em;line-height:1.5}
+#bootlog li b{color:#3FC28A;font-weight:600;margin-right:8px}
+.bootbar{height:4px;background:#1C262C;border-radius:2px;margin-top:14px;overflow:hidden}.bootbar i{display:block;height:100%;width:0;background:#5B9BFF;transition:width .25s}
+.skip{margin-top:16px;background:transparent;color:#C9D3D6;border-color:#3A474E}
+body[data-view=home] header,body[data-view=home] footer{display:none}
+@media(max-width:700px){.hstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1000px){.sim,.sim2,.hw{grid-template-columns:minmax(0,1fr)}.picker{grid-template-columns:repeat(3,minmax(0,1fr))}.steps{max-height:none}}
+@media(max-width:560px){.views a{padding:8px 10px;font-size:15px}.picker{grid-template-columns:repeat(2,minmax(0,1fr))}.picker a{font-size:14px}.steps li button{grid-template-columns:70px minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.home.intro #car{transform:none;opacity:1}*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap hrow">
+ <div><h1>RoadsterOS simulator</h1><p class="sub">Team 04, EE463 Operating Systems. Pick a scenario and press Play. Every time and size comes from the team report and is a design assumption, not measured Tesla data.</p></div>
+ <nav class="views" aria-label="Views"><a href="#home" data-v="home">Home</a><a href="#s1" data-v="scen">Scenarios</a><a href="#hardware" data-v="hardware">Hardware</a><a href="#timing" data-v="timing">Timing and numbers</a></nav>
+</div></header>
+
+<main>
+<section class="view" id="v-home"><div class="home" id="home">
+ <div class="hwrap">
+  <div class="htop"><div><h1 class="wm">Roadster<span>OS</span></h1></div>
+   <div class="hbtns"><a class="btn" href="#s1" id="enter">Open the operating system</a><a class="btn ghost" href="#hardware">See the hardware</a></div></div>
+  <div class="carwrap"><svg id="car" viewBox="0 0 1200 470" role="img" aria-label="Side view of a low two-seat electric sports car">
+<defs>
+<linearGradient id="bodyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E6EDF0"/><stop offset=".45" stop-color="#A9B8C0"/><stop offset="1" stop-color="#3E4C54"/></linearGradient>
+<linearGradient id="glassg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2C3B44"/><stop offset=".6" stop-color="#0C1317"/><stop offset="1" stop-color="#1A252B"/></linearGradient>
+<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<mask id="refm"><rect x="0" y="380" width="1200" height="90" fill="url(#fade)"/></mask>
+<radialGradient id="shad"><stop offset="0" stop-color="#000" stop-opacity=".75"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+<g id="carbody">
+ <path d="M165 216L178 262M262 212L256 250" stroke="#2A353B" stroke-width="7" stroke-linecap="round"/>
+ <path d="M140 206L300 196Q306 196 305 203L303 210L142 220Q136 214 140 206Z" fill="#1B2429"/>
+ <path d="M128 345V300C128 280 140 266 165 262L240 248C330 236 410 216 480 194C550 172 625 168 685 173C745 178 795 198 855 226C920 244 1010 252 1062 266C1084 272 1092 292 1088 318L1080 345H979A76 76 0 1 0 831 345H386A76 76 0 1 0 234 345Z" fill="url(#bodyg)"/>
+ <path d="M480 194C550 172 625 168 685 173C745 178 795 198 855 226" fill="none" stroke="#F6FAFB" stroke-width="3" opacity=".7"/>
+ <path d="M500 204C560 184 626 180 682 184C728 188 770 202 806 220L526 223Z" fill="url(#glassg)"/>
+ <path d="M642 184L632 222" stroke="#7F8E96" stroke-width="5"/>
+ <path d="M806 214L826 210L832 222L812 226Z" fill="#1B2429"/>
+ <path d="M170 286C400 276 700 274 1070 290" fill="none" stroke="#F3F7F8" stroke-width="2" opacity=".55"/>
+ <path d="M416 266C468 260 512 264 546 276L486 304C450 300 426 288 416 266Z" fill="#141C21"/>
+ <path d="M386 330H831V345H386Z" fill="#192226"/>
+ <path d="M1036 266L1080 274L1077 281L1032 273Z" fill="#DDF0FF"/><path d="M1040 270L1078 277" stroke="#5B9BFF" stroke-width="2"/>
+ <path d="M130 272L176 265L176 272L130 280Z" fill="#E8251A"/>
+ <path d="M590 226C588 270 592 304 606 330" fill="none" stroke="#5E6C73" stroke-width="1.5"/>
+</g>
+<g id="wheel"><circle r="58" fill="#0A0E10"/><circle r="44" fill="#232C31" stroke="#9AA7AE" stroke-width="3"/><g class="spin"><path d="M0-40V40M-38-12L38 12M-38 12L38-12M-24-32L24 32M24-32L-24 32" stroke="#8796A0" stroke-width="7" stroke-linecap="round"/><circle r="11" fill="#5B9BFF"/></g></g>
+</defs>
+<ellipse cx="610" cy="384" rx="520" ry="18" fill="url(#shad)"/>
+<g mask="url(#refm)"><g transform="translate(0 760) scale(1 -1)"><use href="#carbody"/><use href="#wheel" x="310" y="322"/><use href="#wheel" x="905" y="322"/></g></g>
+<use href="#carbody"/><use href="#wheel" x="310" y="322"/><use href="#wheel" x="905" y="322"/>
+<line x1="40" x2="1160" y1="381" y2="381" stroke="#2E3B42"/>
+</svg></div>
+  <div><div class="hstats"><div><b>86.024%</b><span>Core 0 load, control channel</span></div><div><b>13 of 13</b><span>control deadlines met</span></div><div><b>1.917 ms</b><span>brake pedal to brake ECU</span></div><div><b>6</b><span>scenarios from the report</span></div></div>
+  <p class="scope">Road-ready Performance configuration. The Thrust and Rocket thruster options are outside this study. Team 04, EE463 Operating Systems. The car is an original illustration.</p></div>
+ </div>
+</div></section>
+<section class="view" id="v-scen"><div class="wrap">
+ <nav class="picker" id="picker" aria-label="Scenarios"></nav>
+ <div class="sim">
+  <div class="card">
+   <svg id="stage" viewBox="0 0 1100 560" role="img" aria-label="Top view of the car showing its computers, sensors and buses"></svg>
+   <div class="legend"><span><i style="background:var(--sig)"></i>Working now</span><span><i style="background:var(--ok)"></i>Healthy, confirmed</span><span><i style="background:var(--warn)"></i>Warning</span><span><i style="background:var(--fault)"></i>Fault</span><span>Moving dots are messages on a bus</span></div>
+  </div>
+  <div class="card panel">
+   <div><h2 id="scTitle"></h2><p class="mute" id="scSetup" style="margin:4px 0 0"></p></div>
+   <div class="clock"><span class="mute">Time</span><b id="clock"></b></div>
+   <p class="nowtext" id="nowtext" aria-live="polite"></p>
+   <div class="btns"><button id="bPlay">Play</button><button id="bPrev" class="ghost">Back</button><button id="bNext" class="ghost">Next</button><button id="bRe" class="ghost">Restart</button></div>
+   <div class="prog" id="prog" aria-hidden="true"></div>
+   <div class="stepn" id="stepn"></div>
+   <ol class="steps" id="steps" aria-label="Jump to a step"></ol>
+  </div>
+ </div>
+ <div class="sim2">
+  <div class="card"><h3>What the driver sees</h3><svg id="cock" viewBox="0 0 640 320" role="img" aria-label="Driver view: forward displays, yoke and center screen"></svg><p class="note">Forward displays belong to VM1; the center screen belongs to VM2. Both run on the display computer.</p></div>
+  <div class="card"><h3 id="instTitle"></h3><div id="inst"></div></div>
+ </div>
+</div></section>
+
+<section class="view" id="v-hardware"><div class="wrap">
+ <div class="hw">
+  <div class="card"><h2>Control channel</h2><p class="mute" style="margin:4px 0 10px">CTRL-A and CTRL-B are identical boards. CTRL-A drives the actuators; CTRL-B checks it every 2 ms and asks to take over after 4 ms of silence.</p><svg id="hwCtrl" viewBox="0 0 720 330" role="img" aria-label="Control channel board"></svg>
+   <div class="mem"><h3>SRAM, 8 MiB per channel</h3><div id="memSram"></div></div>
+   <div class="mem"><h3>Flash, 32 MiB per channel</h3><div id="memFlash"></div></div></div>
+  <div class="card"><h2>Display computer</h2><p class="mute" style="margin:4px 0 10px">One hypervisor, two virtual machines. VM1 draws the two forward displays; VM2 runs the center screen, logger, update client and optional AI. Neither VM has a path to the actuators.</p><svg id="hwHmi" viewBox="0 0 720 330" role="img" aria-label="Display computer board"></svg>
+   <div class="mem"><h3>DRAM, 8 GiB</h3><div id="memDram"></div></div>
+   <div class="mem"><h3>Storage, 64 GiB</h3><div id="memDisk"></div></div></div>
+ </div>
+ <div class="card" style="margin-top:14px"><h2>Who runs on which core</h2>
+  <div class="hw" style="margin-top:10px">
+   <div><h3>Core 0: 13 control tasks, 86.024% busy</h3><div id="core0"></div></div>
+   <div><h3>Core 1: services, 16.11% driving, 22.11% updating</h3><div id="core1"></div></div>
+  </div></div>
+</div></section>
+
+<section class="view" id="v-timing"><div class="wrap">
+ <div class="card"><h2>Core 0 schedule</h2><p class="mute" style="margin:4px 0 0">Fixed-priority preemptive, 1 kHz tick, all tasks released together at 0 ms (worst case), brake event every 10 ms. Hover a bar for its job.</p>
+  <div class="ctrlrow"><label>Workload<select id="tMode"><option value="normal">Normal</option><option value="slow">Tasks 1.35× slower, full set</option><option value="deg">Tasks 1.35× slower, degraded set</option></select></label><label>Window<select id="tWin"><option value="40">0 to 40 ms</option><option value="100">0 to 100 ms</option><option value="200">0 to 200 ms</option></select></label></div>
+  <div class="gfig"><svg id="tGantt" role="img" aria-label="Core 0 Gantt chart"></svg></div><div class="glegend" id="gLeg"></div><p class="note" id="tNote"></p></div>
+ <div class="card" style="margin-top:14px;overflow-x:auto"><h3>Tasks and deadline check</h3><table id="tTable"></table><p class="note">R is the worst-case response time from response-time analysis. Periodic tasks pass when R + 47 µs release jitter ≤ D. Observed is the longest response in the 200 ms run.</p></div>
+ <div class="card" style="margin-top:14px;overflow-x:auto"><h3 id="chkHead">Report check</h3><table id="chkTab"></table></div>
+</div></section>
+</main>
+<footer><div class="wrap">A teaching model of the team's proposed design. The car drawing is a generic roadster, not Tesla artwork. Hardware timing, bus behaviour and actuator response are not verified.</div></footer>
+<div class="tip" id="tip"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const f=(x,d=0)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=x=>f(x*100,3)+'%';
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+/* ---------- timing engine (same model as the report's script) ---------- */
+const SW=20,JIT=47,H=200000;
+const BASE=[
+{id:'BRK_EVT',proc:'P_BRAKE',cls:'HC',p:20,T:10000,D:2000,C:200,B:40,spor:1},
+{id:'SNS_ACQ',proc:'P_SENS',cls:'HC',p:19,T:2000,D:2000,C:200,B:40},
+{id:'STR_CTRL',proc:'P_STEER',cls:'HC',p:18,T:2000,D:2000,C:300,B:40},
+{id:'BRK_CTRL',proc:'P_BRAKE',cls:'HC',p:17,T:5000,D:5000,C:400,B:40},
+{id:'TRC_CTRL',proc:'P_DYN',cls:'HC',p:16,T:5000,D:5000,C:500,B:40},
+{id:'HLTH_MON',proc:'P_HLTH',cls:'HC',p:15,T:10000,D:10000,C:300,B:40},
+{id:'AERO_CTRL',proc:'P_AERO',cls:'SC',p:14,T:10000,D:10000,C:700,B:40},
+{id:'FAN_CTRL',proc:'P_AERO',cls:'SC',p:13,T:10000,D:10000,C:600,B:40},
+{id:'MODE_SUP',proc:'P_SUPV',cls:'HC',p:12,T:20000,D:20000,C:400,B:40},
+{id:'BMS_MON',proc:'P_ENERGY',cls:'SC',p:11,T:20000,D:20000,C:800,B:40},
+{id:'THM_CTRL',proc:'P_ENERGY',cls:'SC',p:10,T:50000,D:50000,C:1000,B:40},
+{id:'TLM_PUB',proc:'P_GW',cls:'NC',p:9,T:20000,D:20000,C:1300,B:30},
+{id:'LOG_CTRL',proc:'P_GW',cls:'NC',p:8,T:50000,D:50000,C:1500,B:10}];
+const IRQS=[{id:'BRK_PEDAL',c:4,m:10000},{id:'TICK',c:5,m:1000},{id:'CAN_SAFE',c:6,m:500},{id:'SNS_DMA',c:8,m:1000},{id:'OVT',c:4,m:100000},{id:'LINK_HMI',c:10,m:1000}];
+const REP={R:[297,523,843,1292,1818,2713,3462,4663,6633,7482,9112,16597,18707],obs:[257,477,803,1252,1778,2673,3422,4623,6593,7442,9072,15992,18697]};
+const MODES={normal:{s:1,set:()=>BASE},slow:{s:1.35,set:()=>BASE},deg:{s:1.35,set:()=>BASE.filter(t=>t.id!=='TLM_PUB').map(t=>/AERO_CTRL|FAN_CTRL/.test(t.id)?{...t,T:20000,D:20000}:t)}};
+const col=c=>({HC:'var(--hc)',SC:'var(--sc)',NC:'var(--nc)',IRQ:'var(--irq)'})[c];
+function util(set,s){const task=set.reduce((a,t)=>a+t.C*s/t.T,0),sw=set.reduce((a,t)=>a+SW/t.T,0),irq=IRQS.reduce((a,q)=>a+q.c/q.m,0);return{task,sw,irq,tot:task+sw+irq}}
+function rta(set,s){return set.map((t,i)=>{const Cp=t.C*s+SW,hp=set.slice(0,i);let W=Cp+t.B,steps=[W];
+ for(let n=0;n<60;n++){const Wn=Cp+t.B+hp.reduce((a,h)=>a+Math.ceil((W+JIT)/h.T)*(h.C*s+SW),0)+IRQS.reduce((a,q)=>a+Math.ceil(W/q.m)*q.c,0);steps.push(Wn);if(Wn===W||Wn>500000){W=Wn;break}W=Wn}
+ const chk=t.spor?W:W+JIT;return{...t,Cp,R:W,steps,chk,ok:chk<=t.D}})}
+const range=(a,b,s)=>{const o=[];for(let x=a;x<b;x+=s)o.push(x);return o};
+function simulate(set,s){const jobs=[];
+ set.forEach((t,ti)=>range(0,H,t.T).forEach((r,k)=>jobs.push({id:t.id,cls:t.cls,p:t.p,r,rem:t.C*s+SW,D:t.D,k,start:null,fin:null})));
+ IRQS.forEach(q=>range(0,H,q.m).forEach(r=>jobs.push({id:q.id,cls:'IRQ',p:100,r,rem:q.c,D:Infinity,irq:1})));
+ jobs.sort((a,b)=>a.r-b.r);const segs=[];let act=[],idx=0,busy=0,seg=null;
+ for(let t=0;t<H;t++){while(idx<jobs.length&&jobs[idx].r<=t)act.push(jobs[idx++]);
+  if(act.length){let j=act[0];for(const x of act)if(x.p>j.p||(x.p===j.p&&x.r<j.r))j=x;j.rem--;busy++;
+   if(seg&&seg.j===j&&seg.t1===t)seg.t1=t+1;else{seg={j,t0:t,t1:t+1};segs.push(seg)}if(j.rem<=0){j.fin=t+1;act.splice(act.indexOf(j),1)}}
+  else{if(seg&&seg.j===null&&seg.t1===t)seg.t1=t+1;else{seg={j:null,t0:t,t1:t+1};segs.push(seg)}}}
+ const obs={},miss=[];jobs.filter(j=>!j.irq).forEach(j=>{if(j.fin!==null){obs[j.id]=Math.max(obs[j.id]||0,j.fin-j.r);if(j.fin-j.r>j.D)miss.push(j)}else if(j.r+j.D<=H)miss.push(j)});
+ return{segs,busy:busy/H,obs,miss}}
+const SIMC={};const sim=m=>SIMC[m]||(SIMC[m]=simulate(MODES[m].set(),MODES[m].s));
+function drawGantt(svg,set,sm,w0,wl){const W=svg.clientWidth,Hh=svg.clientHeight;if(!W||!Hh)return;
+ const rows=['Interrupts',...set.map(t=>t.id),'Idle'],lab=W<520?78:96,top=4,bot=22,rh=(Hh-top-bot)/rows.length,t0=w0*1000,t1=(w0+wl)*1000,x=t=>lab+(t-t0)/(t1-t0)*(W-lab-8);
+ let s='';rows.forEach((r,i)=>{const y=top+i*rh;if(i%2===0)s+=`<rect x="${lab}" y="${y}" width="${W-lab-8}" height="${rh}" fill="var(--panel2)"/>`;s+=`<text x="${lab-6}" y="${y+rh/2+4}" text-anchor="end" font-size="${rh<13?9:11}" fill="var(--mute)">${r}</text>`});
+ const step=wl<=40?5:wl<=100?10:20;for(let m=w0;m<=w0+wl+1e-9;m+=step){const X=x(m*1000);s+=`<line x1="${X}" x2="${X}" y1="${top}" y2="${Hh-bot}" stroke="var(--line)"/><text x="${X}" y="${Hh-6}" text-anchor="middle" font-size="11" fill="var(--mute)">${m} ms</text>`}
+ const ri=id=>{const k=set.findIndex(t=>t.id===id);return k<0?0:k+1};
+ for(const g of sm.segs){if(g.t1<=t0||g.t0>=t1)continue;const a=x(Math.max(g.t0,t0)),b=x(Math.min(g.t1,t1)),w=Math.max(b-a,.8);
+  if(!g.j){const y=top+(rows.length-1)*rh;s+=`<rect x="${a}" y="${y+rh*.2}" width="${w}" height="${rh*.6}" fill="var(--idle)"/>`;continue}
+  const j=g.j,y=top+(j.irq?0:ri(j.id))*rh;
+  const info=j.irq?`<b>${j.id}</b> interrupt at ${f(j.r/1000,3)} ms`:`<b>${j.id}</b> job ${j.k+1}<br>released ${f(j.r/1000,3)} ms, finished ${j.fin!==null?f(j.fin/1000,3)+' ms':'not yet'}<br>response ${j.fin!==null?f(j.fin-j.r)+' µs':'—'}, deadline ${f(j.D)} µs`;
+  s+=`<rect data-tip="${esc(info)}" x="${a}" y="${y+rh*.16}" width="${w}" height="${rh*.68}" rx="1.5" fill="${col(j.irq?'IRQ':j.cls)}"/>`}
+ for(const m of sm.miss){if(m.r+m.D<t0||m.r>t1)continue;const X=x(Math.min(m.r+m.D,t1)),y=top+ri(m.id)*rh;s+=`<text x="${X}" y="${y+rh*.85}" font-size="${Math.max(rh,12)}" font-weight="700" fill="var(--fault)" text-anchor="middle">×</text>`}
+ svg.innerHTML=s}
+
+/* ---------- tooltip ---------- */
+const tip=$('tip');
+document.addEventListener('pointermove',e=>{const r=e.target.closest&&e.target.closest('[data-tip]');if(!r){tip.style.display='none';return}
+ tip.innerHTML=r.dataset.tip;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-310)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-110)+'px'});
+
+/* ---------- car stage ---------- */
+function pins(x,y,w,h,side,n,len=7){let s='';const g=(side==='t'||side==='b')?w/(n+1):h/(n+1);
+ for(let i=1;i<=n;i++){if(side==='t')s+=`<rect x="${x+i*g-2}" y="${y-len}" width="4" height="${len}" fill="var(--pin)"/>`;if(side==='b')s+=`<rect x="${x+i*g-2}" y="${y+h}" width="4" height="${len}" fill="var(--pin)"/>`;
+  if(side==='l')s+=`<rect x="${x-len}" y="${y+i*g-2}" width="${len}" height="4" fill="var(--pin)"/>`;if(side==='r')s+=`<rect x="${x+w}" y="${y+i*g-2}" width="${len}" height="4" fill="var(--pin)"/>`}return s}
+function chip(id,x,y,w,h,label,sub,tipTxt,o={}){const np=o.np??Math.max(3,Math.floor(w/12)),side=o.side||'tb';
+ let s=`<g class="comp" id="c-${id}" data-s="idle" data-tip="${esc(tipTxt)}"><rect class="halo" x="${x-9}" y="${y-11}" width="${w+18}" height="${h+22}" rx="9"/>`;
+ for(const sd of side)s+=pins(x,y,w,h,sd,sd==='l'||sd==='r'?Math.max(2,Math.floor(h/12)):np,6);
+ s+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="var(--chip)"/><circle cx="${x+7}" cy="${y+7}" r="2.5" fill="var(--chip2)"/>`;
+ s+=`<text class="on-chip" x="${x+w/2}" y="${y+h/2+(sub?-1:5)}" text-anchor="middle">${label}</text>`;if(sub)s+=`<text class="on-chip2" x="${x+w/2}" y="${y+h/2+14}" text-anchor="middle">${sub}</text>`;
+ s+=`<circle class="lamp" cx="${x+w-7}" cy="${y+7}" r="4"/></g>`;return s}
+function comp(id,inner,halo,tipTxt){return`<g class="comp" id="c-${id}" data-s="idle" data-tip="${esc(tipTxt)}"><rect class="halo" ${halo}/>${inner}</g>`}
+function buildStage(){let s='';
+ s+=`<defs><pattern id="cellp" width="16" height="16" patternUnits="userSpaceOnUse"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="var(--bodyline)" stroke-opacity=".35"/></pattern></defs>`;
+ // wheels
+ for(const [x,y,w,h] of [[195,58,105,30],[195,482,105,30],[858,76,98,30],[858,464,98,30]])s+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="9" fill="var(--chip)"/><path d="M${x+12} ${y+4}v${h-8}M${x+30} ${y+4}v${h-8}M${x+48} ${y+4}v${h-8}M${x+66} ${y+4}v${h-8}M${x+84} ${y+4}v${h-8}" stroke="#46525A" stroke-width="3"/>`;
+ // rear wing struts + wing
+ s+=`<path d="M92 175H128M92 395H128" stroke="var(--bodyline)" stroke-width="5"/>`;
+ // body
+ s+=`<path class="carbody" d="M110 150C110 105 140 84 200 80L470 72C640 66 800 70 900 92C990 112 1045 180 1050 285C1045 390 990 458 900 478C800 500 640 504 470 498L200 490C140 486 110 465 110 420Z" fill="var(--body)" stroke="var(--bodyline)" stroke-width="2.5"/>`;
+ // glasshouse
+ s+=`<path d="M462 112C560 100 700 100 812 120C836 180 836 390 812 450C700 470 560 470 462 458C450 380 450 190 462 112Z" fill="var(--glassc)" opacity=".75"/>`;
+ // seats
+ for(const y of [115,340])s+=`<g><rect x="492" y="${y}" width="112" height="${y===115?128:116}" rx="22" fill="var(--seat)"/><rect x="492" y="${y}" width="30" height="${y===115?128:116}" rx="14" fill="var(--bodyline)" opacity=".28"/></g>`;
+ s+=`<text class="lbls" x="548" y="${180}" text-anchor="middle">Driver</text><text class="lbls" x="548" y="400" text-anchor="middle">Passenger</text>`;
+ // dash
+ s+=`<rect x="712" y="104" width="36" height="362" rx="14" fill="var(--seat)"/>`;
+ // battery
+ s+=comp('battery',`<rect x="282" y="108" width="166" height="148" rx="10" fill="var(--panel2)" stroke="var(--bodyline)" stroke-width="2"/><rect x="290" y="116" width="150" height="132" fill="url(#cellp)"/><rect x="282" y="316" width="166" height="148" rx="10" fill="var(--panel2)" stroke="var(--bodyline)" stroke-width="2"/><rect x="290" y="324" width="150" height="132" fill="url(#cellp)"/><text class="lbl" x="365" y="186" text-anchor="middle">Battery pack</text>`,`x="274" y="100" width="182" height="372" rx="14"`,'Battery pack: cells, contactors and the BMS sensors');
+ // wires
+ const W={pedal:'M775 168V328H495V308',arbA:'M535 292H548',arbB:'M601 292H588',xchk:'M535 272C552 252 584 252 601 272',motion:'M568 302V316H700V348H955V370',
+  eth:'M495 262V250H785',ethB:'M641 262V250',aero:'M455 280H250',fan:'M250 280V170H212',wing:'M250 280V418H190',bms:'M410 280V290',
+  cluster:'M785 238H760V184H741',center:'M785 288H750',modem:'M830 228V156H930',cloud:'M962 140V54'};
+ for(const k in W)s+=`<path class="wire" id="w-${k}" d="${W[k]}"/>`;
+ s+=`<text class="lbls" x="770" y="340">Motion CAN-FD</text><text class="lbls" x="262" y="300">Aero CAN-FD</text><text class="lbls" x="700" y="244" text-anchor="end">Ethernet</text>`;
+ // components
+ s+=chip('ctrlA',455,262,80,46,'CTRL-A','active','CTRL-A, active control channel. 2 cores at 400 MHz, 8 MiB SRAM, 32 MiB flash. Core 0 runs the 13 control tasks; Core 1 runs gateway, cross-check and services.');
+ s+=chip('ctrlB',601,262,80,46,'CTRL-B','standby','CTRL-B, identical standby channel. Cross-checks every 2 ms and requests takeover after 4 ms of silence.');
+ s+=chip('arb',548,274,40,30,'ARB','','Output arbiter: only one channel at a time may drive the actuators.',{np:2});
+ s+=chip('hmi',785,226,90,72,'Display','computer','Display computer: hypervisor with VM1 (forward displays) and VM2 (center screen, logger, update client). 8 GiB DRAM, 64 GiB storage.',{side:'tblr'});
+ s+=chip('pedal',748,136,54,32,'Pedal','','Brake pedal: two analog channels plus a brake-light switch, on the motion bus.',{np:2});
+ s+=chip('brake',920,370,92,40,'Brake ECU','','Brake ECU on the motion CAN-FD bus. Status every 5 ms; silent for 15 ms means a fault.');
+ s+=chip('modem',930,140,64,32,'Modem','','Cellular modem used by the update client and telemetry upload.',{np:3});
+ s+=chip('bms',382,290,58,24,'BMS','','Battery management: limits every 20 ms, thermal policy every 50 ms.',{np:3});
+ s+=comp('steer',`<rect x="899" y="118" width="14" height="338" rx="7" fill="var(--bodyline)"/><text class="lbls" x="922" y="236">Steering</text><text class="lbls" x="922" y="252">rack</text><circle class="lamp" cx="906" cy="128" r="4"/>`,`x="890" y="110" width="32" height="354" rx="10"`,'Steering rack. P_STEER sends a rack update every 2 ms.');
+ s+=comp('drive',`<rect x="146" y="246" width="82" height="76" rx="10" fill="var(--chip2)"/><text class="on-chip" x="187" y="281" text-anchor="middle">Drive</text><text class="on-chip2" x="187" y="297" text-anchor="middle">unit</text><circle class="lamp" cx="219" cy="255" r="4"/>`,`x="138" y="238" width="98" height="92" rx="13"`,'Rear drive unit and inverter.');
+ s+=comp('fan',`<circle cx="176" cy="170" r="34" fill="var(--chip2)"/><g id="fanblades"><path d="M176 170L176 140A30 30 0 0 1 200 152ZM176 170L204 180A30 30 0 0 1 190 196ZM176 170L160 194A30 30 0 0 1 148 170ZM176 170L150 156A30 30 0 0 1 168 140Z" fill="#8FA0A7"/></g><circle cx="176" cy="170" r="7" fill="var(--chip)"/><text class="lbl" x="176" y="226" text-anchor="middle">Fan</text><circle class="lamp" cx="204" cy="140" r="4"/>`,`x="134" y="128" width="84" height="106" rx="14"`,'Downforce fan on the aero CAN-FD bus. Status is due every 10 ms.');
+ s+=`<g class="comp" id="c-wing" data-s="idle" data-tip="Rear wing and its actuator. The actuator has its own 50 ms command watchdog."><path class="halo" d="M64 102H106V390H198V446H106V468H64Z" stroke-linejoin="round"/><rect x="72" y="110" width="26" height="350" rx="8" fill="var(--chip2)"/><rect x="128" y="398" width="62" height="40" rx="5" fill="var(--chip)"/><text class="on-chip" x="159" y="423" text-anchor="middle">Wing</text><text class="lbl" x="58" y="290" text-anchor="middle" transform="rotate(-90 58 290)">Rear wing</text><circle class="lamp" cx="182" cy="406" r="4"/></g>`;
+ s+=comp('cluster',`<rect x="716" y="150" width="26" height="68" rx="4" fill="#0E1418"/><circle class="lamp" cx="729" cy="158" r="4"/>`,`x="708" y="142" width="42" height="84" rx="8"`,'Forward displays, owned by VM1: speed, gear, warnings, confirmed mode.');
+ s+=comp('center',`<rect x="704" y="258" width="46" height="62" rx="5" fill="#0E1418"/><circle class="lamp" cx="742" cy="266" r="4"/>`,`x="696" y="250" width="62" height="78" rx="9"`,'Center touchscreen, owned by VM2.');
+ s+=`<path d="M668 142H690V226H668Z" fill="none"/><path d="M664 140c10-6 22-6 28 0v88c-6 6-18 6-28 0" fill="none" stroke="var(--bodyline)" stroke-width="7" stroke-linecap="round"/><text class="lbls" x="678" y="132" text-anchor="middle">Yoke</text>`;
+ s+=comp('cloud',`<path d="M948 52H1036C1054 52 1060 36 1050 26C1046 12 1030 8 1020 14C1012 2 986 0 976 16C960 12 944 22 946 36C934 38 932 52 948 52Z" fill="var(--panel2)" stroke="var(--bodyline)" stroke-width="2"/><text class="lbls" x="994" y="40" text-anchor="middle">Update server</text><circle class="lamp" cx="1040" cy="22" r="4"/>`,`x="926" y="0" width="140" height="60" rx="10"`,'Update server holding the signed release 2026.47.');
+ s+=`<text class="lbls" x="1018" y="300" text-anchor="middle" transform="rotate(90 1018 300)">Front</text>`;
+ s+=`<g id="pk"></g><rect id="dark" x="0" y="0" width="1100" height="560" fill="#05080A" opacity="0" pointer-events="none" style="transition:opacity .4s"/>`;
+ $('stage').innerHTML=s}
+buildStage();
+const COMPS=['ctrlA','ctrlB','arb','hmi','cluster','center','pedal','brake','steer','fan','wing','bms','drive','modem','cloud','battery'];
+
+/* ---------- packets ---------- */
+let flows=[],raf=0;
+function setFlows(list){const pk=$('pk');pk.innerHTML='';document.querySelectorAll('.wire').forEach(w=>w.classList.remove('on'));
+ flows=list.map(fl=>{const el=$('w-'+fl.w);el.classList.add('on');const len=el.getTotalLength();const dots=[0,1,2].map(()=>{const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r',6);c.setAttribute('class','pk');pk.appendChild(c);return c});return{el,len,r:fl.r,dots,t0:performance.now(),dur:Math.max(700,len*7)}});
+ tick(performance.now());if(!raf&&!RM.matches)raf=requestAnimationFrame(loop)}
+function tick(now){for(const fl of flows)fl.dots.forEach((d,k)=>{const p=RM.matches?.5+k*.2-.2:((now-fl.t0)/fl.dur+k/3)%1,pt=fl.el.getPointAtLength(fl.len*(fl.r?1-p:p));d.setAttribute('cx',pt.x);d.setAttribute('cy',pt.y)})}
+function loop(now){tick(now);const fb=$('fanblades');if(fb&&fanSpin)fb.setAttribute('transform',`rotate(${(now/4)%360} 176 170)`);raf=flows.length||fanSpin?requestAnimationFrame(loop):0}
+let fanSpin=false;
+
+/* ---------- cockpit ---------- */
+function cockpit(c){const off=c.off;let s='';
+ s+=`<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B9C9D2"/><stop offset="1" stop-color="#E3EAEC"/></linearGradient></defs>`;
+ s+=`<rect width="640" height="320" fill="url(#sky)"/><rect y="96" width="640" height="70" fill="#C3CCC4"/>`;
+ s+=`<path d="M298 96H342L600 170H40Z" fill="#6E777C"/>`;
+ if(c.speed>0)s+=`<path d="M320 100V108M320 116V128M320 138V156" stroke="#F4F4F0" stroke-width="3"/>`;else s+=`<rect x="250" y="104" width="140" height="40" fill="#9AA4A8"/><text x="320" y="130" text-anchor="middle" font-size="13" fill="#2A3338">Parking</text>`;
+ s+=`<path d="M0 150Q320 126 640 150V320H0Z" fill="#2A3237"/><path d="M0 150Q320 126 640 150" fill="none" stroke="#46525A" stroke-width="4"/>`;
+ // forward displays
+ const scr='#0D1317';s+=`<rect x="60" y="146" width="290" height="76" rx="9" fill="${scr}" stroke="#46525A"/>`;
+ if(!off){const gears=['P','R','N','D'].map((g,i)=>`<text x="${80+i*15}" y="211" font-size="13" font-weight="700" fill="${g===c.gear?'#F2F5F5':'#56636A'}">${g}</text>`).join('');
+  s+=`<text x="76" y="190" font-size="36" font-weight="700" fill="#F2F5F5">${c.speed}</text><text x="${80+String(c.speed).length*21}" y="189" font-size="11" fill="#8C9AA0">km/h</text>${gears}`;
+  s+=`<line x1="170" y1="156" x2="170" y2="212" stroke="#2A353B"/><text x="182" y="168" font-size="11" fill="#8C9AA0">Mode</text><text x="182" y="188" font-size="18" font-weight="700" fill="${c.mode==='Track'?'#5B9BFF':c.mode==='Degraded'?'#F0A93B':'#F2F5F5'}">${c.mode}</text>`;
+  if(c.warn)s+=`<rect x="180" y="196" width="162" height="20" rx="4" fill="${c.warn.lvl==='red'?'#CF2A3E':'#B57300'}"/><text x="261" y="210" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${c.warn.t}</text>`}
+ // yoke
+ s+=`<path d="M86 248C86 238 92 232 102 232H114V282H296V232H308C318 232 324 238 324 248V290C324 302 314 308 302 308H108C96 308 86 302 86 290Z" fill="#1A2125" stroke="#3E494F" stroke-width="2"/><rect x="175" y="256" width="60" height="34" rx="10" fill="#232C31" stroke="#3E494F"/>`;
+ // center screen
+ const X=386,Y=146,Wd=218,Ht=128;s+=`<rect x="378" y="138" width="234" height="144" rx="12" fill="#151C20" stroke="#46525A"/>`;
+ s+=`<g clip-path="url(#cl)"><clipPath id="cl"><rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" rx="6"/></clipPath>`;
+ const scrn=off?'black':c.screen;
+ const ui=(extra='')=>`<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" fill="#1C252B"/><path d="M${X+10} ${Y+40}C${X+60} ${Y+30} ${X+90} ${Y+80} ${X+150} ${Y+60}S${X+200} ${Y+30} ${X+210} ${Y+40}M${X+30} ${Y+20}L${X+80} ${Y+95}M${X+120} ${Y+15}L${X+160} ${Y+100}" stroke="#34424A" stroke-width="5" fill="none"/><rect x="${X}" y="${Y+Ht-28}" width="${Wd}" height="28" fill="#141B20"/>${extra}`;
+ const pill=(txt,fill,stroke)=>`<rect x="${X+114}" y="${Y+Ht-23}" width="98" height="18" rx="9" fill="${fill}" stroke="${stroke}"/><text x="${X+163}" y="${Y+Ht-10}" text-anchor="middle" font-size="10" font-weight="700" fill="#F2F5F5">${txt}</text>`;
+ const trackUI=()=>{let p=`<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" fill="#11181C"/><text x="${X+10}" y="${Y+20}" font-size="13" font-weight="700" fill="#5B9BFF">Track</text><text x="${X+Wd-10}" y="${Y+20}" text-anchor="end" font-size="10" fill="#8C9AA0">telemetry 500 Hz</text>`;
+  [['#2BB3A3',40],['#F0A93B',70],['#8A92F0',100]].forEach(([cc,yy],k)=>{let d=`M${X+10} ${Y+yy}`;for(let i=1;i<=20;i++)d+=`L${X+10+i*10} ${Y+yy+Math.sin(i*.9+k*2)*8}`;p+=`<path d="${d}" stroke="${cc}" stroke-width="2" fill="none"/>`});return p};
+ if(scrn==='map')s+=ui(pill('Track mode','none','#56636A'));
+ if(scrn==='req')s+=ui(pill('Track: confirming','#1F6FEB','#1F6FEB'));
+ if(scrn==='reject')s+=ui(pill('Track mode','none','#56636A')+`<rect x="${X+30}" y="${Y+30}" width="158" height="40" rx="8" fill="#B57300"/><text x="${X+109}" y="${Y+48}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">Track needs Park</text><text x="${X+109}" y="${Y+62}" text-anchor="middle" font-size="9.5" fill="#fff">Request rejected</text>`);
+ if(scrn==='track')s+=trackUI();
+ if(scrn==='frozen'){s+=trackUI();for(let i=0;i<7;i++)s+=`<rect x="${X+(i*37)%90-20}" y="${Y+8+i*17}" width="${120+(i*53)%110}" height="${4+(i%3)*3}" fill="${i%2?'#5B9BFF':'#E06FA5'}" opacity=".55"/>`}
+ if(scrn==='black')s+=`<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" fill="#000"/>`;
+ if(scrn==='boot')s+=`<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" fill="#000"/><text x="${X+Wd/2}" y="${Y+60}" text-anchor="middle" font-size="13" font-weight="600" fill="#C9D3D6">Starting</text><rect x="${X+59}" y="${Y+72}" width="100" height="4" rx="2" fill="#2A353B"/><rect x="${X+59}" y="${Y+72}" width="78" height="4" rx="2" fill="#C9D3D6"/>`;
+ if(scrn==='update')s+=`<rect x="${X}" y="${Y}" width="${Wd}" height="${Ht}" fill="#11181C"/><text x="${X+14}" y="${Y+32}" font-size="14" font-weight="700" fill="#F2F5F5">${c.uTitle||'Installing 2026.47'}</text><text x="${X+14}" y="${Y+50}" font-size="10.5" fill="#8C9AA0">Driving is disabled during the update</text><rect x="${X+14}" y="${Y+70}" width="190" height="8" rx="4" fill="#2A353B"/><rect x="${X+14}" y="${Y+70}" width="${190*(c.pct||0)/100}" height="8" rx="4" fill="#5B9BFF"/><text x="${X+14}" y="${Y+98}" font-size="11" fill="#C9D3D6">${c.pct||0}%</text>`;
+ s+=`</g>`;
+ s+=`<text x="205" y="236" text-anchor="middle" font-size="11" fill="#9DACB1">Forward displays (VM1)</text><text x="495" y="300" text-anchor="middle" font-size="11" fill="#9DACB1">Center screen (VM2)</text>`;
+ if(off)s+=`<rect width="640" height="320" fill="#000" opacity=".55"/><text x="320" y="70" text-anchor="middle" font-size="18" font-weight="700" fill="#fff">No power</text>`;
+ $('cock').innerHTML=s}
+
+/* ---------- scenario data (report Scenarios 1 to 6) ---------- */
+const TRACK=[['Inbound link',.5,'var(--idle)'],['Wait for GATEWAY release',5,'var(--sc)'],['GATEWAY response',.26,'var(--irq)'],['MODE_MGR response',4.17,'var(--nc)'],['Cross-core handoff',.5,'var(--idle)'],['Wait for MODE_SUP release',20,'var(--sc)'],['MODE_SUP response',6.68,'var(--hc)']];
+const BRAKE=[['Pedal signal conditioning',.1,'var(--idle)'],['Interrupt + BRK_EVT job (bound)',.297,'var(--hc)'],['One frame already on the bus',.4,'var(--nc)'],['Brake frame at top priority',.12,'var(--irq)'],['Brake ECU handling',1,'var(--sc)']];
+const D0={speed:0,gear:'P',mode:'Standby',warn:null,screen:'map',off:false};
+const SC=[
+{n:1,name:'Launch and Track Mode',title:'Scenario 1: launch and Track Mode',setup:'Starts parked in STANDBY after self-tests. Track can only be entered from Park.',inst:'Time to decide on Track',
+ base:{cock:{...D0}},steps:[
+ {t:'Start',x:'Parked in STANDBY. Both control channels passed self-test; outputs stay gated until state and arbiter agree.',c:{ctrlA:'ok',ctrlB:'ok'}},
+ {t:'Drive',x:'Driver selects Drive. Health qualifies the channel, the arbiter gives CTRL-A actuator authority, MODE_SUP commits the road profile.',c:{arb:'ok'},a:['arb','brake','steer','drive'],fl:[{w:'arbA'},{w:'motion'}],k:{gear:'D',mode:'Road',speed:40}},
+ {t:'Rolling',x:'Still rolling, the driver taps Track. The request is rejected, a reason comes back in M5, and the active configuration does not change.',a:['center','hmi','ctrlA'],fl:[{w:'center',r:1},{w:'eth',r:1}],k:{screen:'reject'}},
+ {t:'Park',x:'Car stops. Zero speed, Park selected and park lock confirmed: back in STANDBY.',c:{arb:'idle'},k:{speed:0,gear:'P',mode:'Standby',screen:'map'}},
+ {t:'0.000 ms',x:'Driver taps Track and confirms. VM2 sends an authenticated TRACK_ON request (M4).',a:['center','hmi'],fl:[{w:'center',r:1}],k:{screen:'req'},i:0},
+ {t:'0.500 ms',x:'The request crosses the link to Core 1 of CTRL-A.',a:['hmi','ctrlA'],fl:[{w:'eth',r:1}],i:1},
+ {t:'5.760 ms',x:'GATEWAY runs at its next 5 ms release: checks session, sequence, age ≤ 200 ms and the limit of one request per 500 ms.',a:['ctrlA'],i:3},
+ {t:'9.930 ms',x:'MODE_MGR checks Park, health, heat and fresh aero feedback (4.170 ms).',a:['ctrlA'],i:4},
+ {t:'10.430 ms',x:'Handoff from Core 1 to Core 0 (0.500 ms).',a:['ctrlA'],i:5},
+ {t:'37.110 ms',x:'At its next 20 ms release MODE_SUP rechecks health and the 100 ms age limit, then commits the Track configuration. Decision made.',c:{ctrlA:'ok'},a:['ctrlA'],i:7},
+ {t:'+10 ms',x:'FAN_CTRL and AERO_CTRL apply the same configuration. Power stays capped until fan and wing feedback confirm.',a:['fan','wing'],fl:[{w:'aero'},{w:'fan'},{w:'wing'}],spin:1,i:7},
+ {t:'≤ 100 ms',x:'M5 confirms the new mode. Both screens show TRACK only now, and telemetry starts recording 500 Hz signal history.',c:{fan:'ok',wing:'ok',cluster:'ok',center:'ok'},fl:[{w:'eth'},{w:'cluster'},{w:'center'}],k:{mode:'Track',screen:'track'},spin:1,i:7}]},
+{n:2,name:'Emergency braking',title:'Scenario 2: emergency braking',setup:'Driving in DRIVE with normal maximum interrupt traffic on Core 0. Speed shown is illustrative.',inst:'Pedal to brake ECU in 1.917 ms',
+ base:{cock:{...D0,speed:100,gear:'D',mode:'Road',screen:'map'},c:{arb:'ok'}},steps:[
+ {t:'Start',x:'Normal driving. Core 0 is 86.024% busy and every deadline holds.',fl:[{w:'arbA'},{w:'motion'}],i:{seg:0,us:0}},
+ {t:'0.000 ms',x:'Driver stamps on the brake pedal. The sensor needs up to 0.100 ms to condition the signal.',a:['pedal'],i:{seg:1,us:0}},
+ {t:'0.104 ms',x:'Pedal interrupt (4 µs) latches both pedal channels and a timestamp. BRK_EVT is ready to run.',a:['pedal','ctrlA'],fl:[{w:'pedal'}],i:{seg:1,us:4}},
+ {t:'0.138 ms',x:'Other pending interrupts finish (24 µs). BRK_EVT, the highest-priority thread, is dispatched (10 µs switch).',a:['ctrlA'],i:{seg:1,us:38}},
+ {t:'0.198 ms',x:'Vote: two pedal channels against the brake-light switch, plus range checks and a VSTATE copy (60 µs).',a:['ctrlA'],i:{seg:1,us:98}},
+ {t:'0.296 ms',x:'Compute the brake request (90 µs) and arm the reserved brake transmit slot (8 µs). Motor torque is limited immediately.',a:['ctrlA','arb'],fl:[{w:'arbA'}],i:{seg:1,us:196}},
+ {t:'0.397 ms',x:'Job ends 238 µs after the interrupt, inside its 297 µs bound. The budget keeps the full 0.297 ms.',c:{ctrlA:'ok'},i:{seg:2,us:238}},
+ {t:'0.797 ms',x:'Wait for one frame that is already on the motion bus (0.400 ms).',a:['arb'],fl:[{w:'motion'}],i:{seg:3,us:238}},
+ {t:'0.917 ms',x:'The brake frame wins arbitration at top priority (0.120 ms).',a:['arb','brake'],fl:[{w:'motion'}],i:{seg:4,us:238}},
+ {t:'1.917 ms',x:'Brake ECU handles the request (1.000 ms budget). Pedal to ECU in 1.917 ms, under the 2 ms target.',c:{brake:'ok'},a:['brake'],i:{seg:5,us:238}}]},
+{n:3,name:'Screen crash at 160 km/h',title:'Scenario 3: center screen crashes at 160 km/h',setup:'Track Mode at a simulated 160 km/h. A GPU driver failure hangs VM2.',inst:'Heartbeats and the outage ring',
+ base:{cock:{...D0,speed:160,gear:'D',mode:'Track',screen:'track'},c:{arb:'ok',hmi:'ok'}},steps:[
+ {t:'Start',x:'Everything healthy. Status (M1) flows to the forward displays every 20 ms.',fl:[{w:'eth'},{w:'cluster'}],spin:1,i:{hb:0,ring:0}},
+ {t:'0 ms',x:'GPU driver fails. VM2 stops its heartbeat and the center screen freezes. Control loops and the forward displays carry on.',c:{center:'fault'},fl:[{w:'eth'},{w:'cluster'}],k:{screen:'frozen'},spin:1,i:{hb:0,ring:0}},
+ {t:'100–300 ms',x:'The hypervisor watchdog misses VM2 heartbeats at 100, 200 and 300 ms.',a:['hmi'],fl:[{w:'eth'},{w:'cluster'}],spin:1,i:{hb:3,ring:0}},
+ {t:'300 ms',x:'Hypervisor resets VM2 only. VM1 keeps its own cores and memory.',c:{center:'warn'},a:['hmi'],k:{screen:'black'},fl:[{w:'cluster'}],spin:1,i:{hb:3,ring:0}},
+ {t:'≤ 400 ms',x:'CTRL learns VM2 failed (M6). GATEWAY revokes the VM2 session so no new mode requests get in. DIAG logs HMI_VM2_RESET.',a:['ctrlA'],fl:[{w:'eth',r:1}],spin:1,i:{hb:3,ring:0}},
+ {t:'≈ 500 ms',x:'Cluster shows “Center display restarting”. Telemetry falls back to the 256 KiB ring inside CTRL, at 8 KiB/s.',a:['cluster','ctrlA'],fl:[{w:'eth'},{w:'cluster'}],k:{warn:{t:'Display restarting',lvl:'amber'}},spin:1,i:{hb:3,ring:0}},
+ {t:'≈ 10.5 s',x:'VM2 has rebooted and opens a fresh authenticated session.',a:['hmi','center'],k:{screen:'boot'},fl:[{w:'eth'}],spin:1,i:{hb:3,ring:10}},
+ {t:'≈ 10.7 s',x:'M5 sends the actual mode (TRACK). Buffered telemetry drains and the banner clears. The 10.7 s gap fit easily in the 32 s ring.',c:{center:'ok'},fl:[{w:'eth'},{w:'center'}],k:{screen:'track',warn:null},spin:1,i:{hb:3,ring:0,done:1}}]},
+{n:4,name:'Fan status lost',title:'Scenario 4: fan status lost on the aero bus',setup:'Track Mode. Fan status is due every 10 ms; the last valid frame arrives at 0 ms. Speed shown is illustrative.',inst:'Missing frames and the two timers',
+ base:{cock:{...D0,speed:160,gear:'D',mode:'Track',screen:'track'},c:{arb:'ok'}},steps:[
+ {t:'0 ms',x:'Last valid fan status frame and last accepted wing command.',fl:[{w:'aero'},{w:'fan',r:1},{w:'wing'}],spin:1,i:0},
+ {t:'10 ms',x:'Frame 1 missing. CTRL keeps the last valid values with their original timestamp.',c:{fan:'warn'},spin:1,i:10},
+ {t:'20 ms',x:'Frame 2 missing. A duplicate or bad-CRC frame would not reset the age.',spin:1,i:20},
+ {t:'30 ms',x:'Frame 3 missing: fault F4 latched, aero data marked unavailable. (A bus-off interrupt would latch F4 at once.)',c:{fan:'fault',ctrlA:'warn'},spin:1,i:30},
+ {t:'≤ 35 ms',x:'P_DYN switches to reduced grip at its next 5 ms release and removes Track performance.',a:['ctrlA'],i:35},
+ {t:'Next releases',x:'MODE_SUP publishes a road configuration and the cluster warns of reduced downforce. Brakes and steering carry on over their own motion bus.',c:{ctrlA:'ok'},a:['brake','steer'],fl:[{w:'arbA'},{w:'motion'},{w:'eth'},{w:'cluster'}],k:{mode:'Road',warn:{t:'Reduced downforce',lvl:'amber'}},i:40},
+ {t:'50 ms',x:'If commands are lost too, the wing actuator’s own 50 ms timer expires and it moves to its calibrated default.',c:{wing:'warn'},a:['wing'],i:50},
+ {t:'Recovery',x:'Once the bus is back, 1 s of clean frames is needed. Track only again from Park with a new request.',c:{fan:'ok',wing:'ok'},fl:[{w:'aero'},{w:'fan',r:1},{w:'wing'}],spin:1,i:1050}]},
+{n:5,name:'CPU overload',title:'Scenario 5: CPU overload during a logging burst',setup:'Driving. From 400 to 700 ms a test client floods the system. Then a separate case where every task runs 1.35× slower.',inst:'Core 0 load',
+ base:{cock:{...D0,speed:100,gear:'D',mode:'Road',screen:'map'},c:{arb:'ok'}},steps:[
+ {t:'0–400 ms',x:'Normal schedule. Core 0 is 86.024% busy; status and alerts have reserved delivery.',fl:[{w:'arbA'},{w:'eth'}],i:{u:.86024,g:'normal',q:.1}},
+ {t:'400 ms',x:'Flood: 200 telemetry requests/s, a link interrupt every 100 µs, nine log records per job instead of two. Offered load 114.824%.',c:{ctrlA:'warn',hmi:'warn'},fl:[{w:'eth',r:1},{w:'center',r:1}],i:{u:1.14824,g:'normal',q:.6,off:1}},
+ {t:'400 ms',x:'Gatekeeping: bulk telemetry ≤ 50 Hz (15 of 60 offers in 300 ms), link interrupt coalesced to ≤ 1 kHz, two log records per job.',c:{ctrlA:'ok'},a:['ctrlA'],fl:[{w:'eth',r:1}],i:{u:.86024,g:'normal',q:.6}},
+ {t:'400–700 ms',x:'Core 0 stays at 86.024% and every deadline holds. The log queue alarms at 75%; 64 of its 1,024 slots stay reserved for faults.',fl:[{w:'eth'}],i:{u:.86024,g:'normal',q:.75}},
+ {t:'700 ms',x:'Burst ends. Limits stay on while the backlog drains; drop counters and the high-water mark are reported.',c:{hmi:'idle'},i:{u:.86024,g:'normal',q:.3}},
+ {t:'Hot chip',x:'Separate case: every task takes 1.35× longer. Demand 113.499%. THM_CTRL, TLM_PUB and LOG_CTRL miss deadlines.',c:{ctrlA:'fault'},i:{u:1.13499,g:'slow',q:.3}},
+ {t:'Degraded',x:'Switch to the prepared degraded set: stop bulk telemetry, run fan and wing every 20 ms. Demand 95.649%; THM_CTRL finishes in 19.218 ms of its 50 ms.',c:{ctrlA:'warn'},k:{mode:'Degraded'},i:{u:.95649,g:'deg',q:.3}},
+ {t:'If it fails',x:'If even the degraded set cannot hold: minimal-risk stop while moving, SAFE_STOP when stationary. Normal timing returns only with a healthy clock and temperature.',i:{u:.95649,g:'deg',q:.3}}]},
+{n:6,name:'Power loss during update',title:'Scenario 6: power loss during a software update',setup:'Parked and locked, battery 60%, no faults. Slot 0 holds confirmed release 2026.44; the new 2026.47 image is 5 MiB.',inst:'CTRL flash during the update',
+ base:{cock:{...D0},c:{}},steps:[
+ {t:'Start',x:'Car parked. Slot 0 holds 2026.44 and is the confirmed boot choice (boot record 100).',i:{mb:0,st:'Empty',b:[100,99],boot:0}},
+ {t:'Admit',x:'MODE_SUP commits UPDATE and driving is blocked. The update service checks metadata, target, signature and the minimum allowed version.',a:['cloud','modem','hmi','ctrlA'],fl:[{w:'cloud',r:1},{w:'modem',r:1},{w:'eth',r:1}],k:{mode:'Update',screen:'update',pct:0},i:{mb:0,st:'Empty',b:[100,99],boot:0}},
+ {t:'Write',x:'Slot 1 marked WRITING (101). 64 KiB chunks are verified as they land; checkpoints saved at 1, 2 and 3 MiB (102 to 104).',a:['ctrlA'],fl:[{w:'eth',r:1}],k:{pct:60},i:{mb:3,st:'Writing',b:[103,104],boot:0}},
+ {t:'3.1 MiB',x:'Low-voltage supply fails. The last chunk may be torn. Slot 0 was never touched.',all:'off',k:{off:true},i:{mb:3.1,torn:1,st:'Writing',b:[103,104],boot:-1}},
+ {t:'+2 min',x:'Power returns. ROM checks the bootloader, which picks the newest valid boot record (104) and verifies Slot 0. 2026.44 boots. DIAG logs OTA_INTERRUPTED.',all:'idle',c:{ctrlA:'ok',ctrlB:'ok'},k:{off:false,screen:'map',mode:'Standby'},i:{mb:3,st:'Writing',b:[103,104],boot:0}},
+ {t:'Resume',x:'Conditions rechecked. Writing resumes from the 3 MiB checkpoint; the full image is verified against the signed metadata: VERIFIED (105).',a:['ctrlA','hmi'],fl:[{w:'eth',r:1}],k:{screen:'update',mode:'Update',pct:100},i:{mb:5,st:'Verified',b:[105,104],boot:0}},
+ {t:'Trial',x:'Slot 1 becomes TRIAL with 3 tries (106). One try is used up before booting (107); 2026.47 then runs up to 120 s of parked self-tests.',a:['ctrlA','ctrlB'],k:{uTitle:'Testing 2026.47',pct:100},i:{mb:5,st:'Trial, 2 tries left',b:[107,106],boot:1}},
+ {t:'Confirm',x:'Health OK, actuator self-test passed, no overruns, display handshake done: Slot 1 CONFIRMED (108). Only now is the minimum version raised; Slot 0 stays as fallback.',c:{ctrlA:'ok'},i:{mb:5,st:'Confirmed',b:[107,108],boot:1}},
+ {t:'Report',x:'OTA_COMPLETE logged and reported to the server (M9). Mode returns to STANDBY.',a:['cloud','modem'],fl:[{w:'eth'},{w:'modem'},{w:'cloud'}],k:{screen:'map',mode:'Standby'},i:{mb:5,st:'Confirmed',b:[107,108],boot:1}}]}];
+
+/* ---------- instruments ---------- */
+function instS1(n){const tot=37.11,cum=TRACK.slice(0,n).reduce((a,b)=>a+b[1],0);
+ return`<div class="kpis"><div><b>${f(cum,3)} ms</b><span>so far</span></div><div><b>37.110 ms</b><span>local decision</span></div><div><b>100 ms</b><span>request age limit at commit</span></div></div>
+ <div class="bar">${TRACK.map((b,k)=>`<i data-tip="${b[0]}: ${f(b[1],3)} ms" style="width:${b[1]/tot*100}%;background:${b[2]};opacity:${k<n?1:.15}"></i>`).join('')}</div>
+ <div class="rows">${TRACK.map((b,k)=>`<div class="${k<n?'':'dim'}"><span class="n">${f(b[1],3)}</span><span><i class="sw" style="background:${b[2]}"></i>${b[0]}</span><span>${k<n?'✓':''}</span></div>`).join('')}</div>`}
+function instS2(o){const tot=1.917,cum=BRAKE.slice(0,o.seg).reduce((a,b)=>a+b[1],0);
+ const P=[['Interrupts',0,4,'var(--irq)','Pedal ISR'],['Interrupts',4,28,'var(--irq)','Other IRQs'],['Switch',28,38,'var(--idle)','Dispatch'],['BRK_EVT',38,98,'var(--hc)','Vote + copy'],['BRK_EVT',98,196,'var(--hc)','Compute + arm TX'],['BRK_EVT',196,238,'var(--hc)','Log, finish']];
+ const rows=['Interrupts','Switch','BRK_EVT'],x=u=>96+u/300*500;let g=`<svg viewBox="0 0 610 130" style="width:100%;height:auto">`;
+ rows.forEach((r,i)=>{g+=`<text x="88" y="${22+i*30}" text-anchor="end" font-size="12" fill="var(--mute)">${r}</text><rect x="96" y="${8+i*30}" width="500" height="22" fill="var(--panel2)"/>`});
+ P.forEach(p=>{if(p[1]>=o.us&&!(o.us>=p[2]))return;const e=Math.min(p[2],o.us);if(e<=p[1])return;const i=rows.indexOf(p[0]);g+=`<rect data-tip="${p[4]}: ${p[1]}–${p[2]} µs" x="${x(p[1])}" y="${10+i*30}" width="${x(e)-x(p[1])}" height="18" rx="2" fill="${p[3]}"/>`});
+ g+=`<line x1="${x(297)}" x2="${x(297)}" y1="4" y2="96" stroke="var(--fault)" stroke-dasharray="4 3"/><text x="${x(297)-4}" y="112" text-anchor="end" font-size="11" fill="var(--fault)">297 µs bound</text>`;
+ for(const u of [0,100,200,300])g+=`<text x="${x(u)}" y="126" text-anchor="middle" font-size="11" fill="var(--mute)">${u} µs</text>`;g+=`</svg>`;
+ return`<div class="kpis"><div><b>${f(cum,3)} ms</b><span>since the pedal moved</span></div><div><b>${o.us} µs</b><span>CPU time after the interrupt</span></div><div><b>2 ms</b><span>brake event deadline</span></div></div>
+ <div class="bar">${BRAKE.map((b,k)=>`<i data-tip="${b[0]}: ${f(b[1],3)} ms" style="width:${b[1]/tot*100}%;background:${b[2]};opacity:${k<o.seg?1:.15}"></i>`).join('')}</div>
+ <div class="rows">${BRAKE.map((b,k)=>`<div class="${k<o.seg?'':'dim'}"><span class="n">${f(b[1],3)}</span><span><i class="sw" style="background:${b[2]}"></i>${b[0]}</span><span>${k<o.seg?'✓':''}</span></div>`).join('')}</div>
+ <h3 style="margin-top:12px">Core 0 zoomed in</h3>${g}<p class="note">Fallbacks: if the pedal interrupt is missing, 5 ms polling answers within 6.339 ms. If the brake ECU is silent for more than 15 ms, health requests a minimal-risk stop.</p>`}
+function instS3(o){const beats=[-200,-100,0,100,200,300];let g=`<svg viewBox="0 0 600 70" style="width:100%;height:auto"><line x1="20" x2="580" y1="30" y2="30" stroke="var(--line)" stroke-width="2"/>`;
+ beats.forEach((b,k)=>{const X=20+k*110,miss=b>0&&o.hb>=b/100,ok=b<=0;g+=ok?`<circle cx="${X}" cy="30" r="10" fill="var(--ok)"/>`:miss?`<text x="${X}" y="38" text-anchor="middle" font-size="24" font-weight="700" fill="var(--fault)">×</text>`:`<circle cx="${X}" cy="30" r="10" fill="none" stroke="var(--line)" stroke-width="2"/>`;g+=`<text x="${X}" y="62" text-anchor="middle" font-size="12" fill="var(--mute)">${b} ms</text>`});g+=`</svg>`;
+ const used=o.ring*8;return`<p class="mute" style="margin:0">VM2 heartbeat checked every 100 ms. Three misses trigger a VM2-only reset.</p>${g}
+ <h3 style="margin-top:12px">CTRL outage ring: ${f(used)} of 256 KiB</h3><p class="mute" style="margin:0 0 8px">Each square is 8 KiB, one second of reduced-rate telemetry. 32 squares hold 32 s.</p>
+ <div class="cells" style="grid-template-columns:repeat(16,minmax(0,1fr))">${Array.from({length:32},(_,k)=>`<i class="${k<o.ring?'f':''}"></i>`).join('')}</div>
+ <div class="kpis"><div><b>20 ms</b><span>status to forward displays, never stopped</span></div><div><b>${o.done?'10.7 s':o.ring?'10.5 s':'—'}</b><span>center screen outage</span></div><div><b>3 in 10 min</b><span>restart limit before VM2 stays down</span></div></div>`}
+function instS4(t){const x=v=>30+v/60*540;let g=`<svg viewBox="0 0 600 190" style="width:100%;height:auto">`;
+ g+=`<text x="30" y="20" font-size="13" fill="var(--mute)">Fan status frames (due every 10 ms)</text>`;
+ for(let v=0;v<=60;v+=10){const ok=v===0||(t>=1050),miss=v>0&&v<=Math.min(t,60)&&t<1050;g+=`<rect x="${x(v)-9}" y="32" width="18" height="30" rx="3" fill="${ok?'var(--ok)':'none'}" stroke="${ok?'var(--ok)':miss?'var(--fault)':'var(--line)'}" stroke-width="2" ${miss?'stroke-dasharray="4 3"':''}/><text x="${x(v)}" y="80" text-anchor="middle" font-size="12" fill="var(--mute)">${v} ms</text>`;if(miss)g+=`<text x="${x(v)}" y="53" text-anchor="middle" font-size="16" font-weight="700" fill="var(--fault)">×</text>`}
+ const tt=Math.min(t,60);const bar=(y,lim,lab,c)=>{const fill=t>=1050?0:Math.min(tt,lim);return`<text x="30" y="${y-6}" font-size="13" fill="var(--mute)">${lab}</text><rect x="${x(0)}" y="${y}" width="${x(lim)-x(0)}" height="16" rx="4" fill="var(--panel2)" stroke="var(--line)"/><rect x="${x(0)}" y="${y}" width="${x(fill)-x(0)}" height="16" rx="4" fill="${fill>=lim?c:'var(--sig)'}"/><text x="${x(lim)+8}" y="${y+13}" font-size="12" fill="var(--ink)">${lim} ms ${fill>=lim?'expired':''}</text>`};
+ g+=bar(112,30,'CTRL status timer: F4 at 30 ms','var(--fault)')+bar(162,50,'Wing actuator command timer: local default at 50 ms','var(--warn)');g+=`</svg>`;
+ return g+`<p class="note">${t>=1050?'Recovered: 1 s of clean frames qualified. Track needs Park and a new request.':'A low but valid pressure reading is a different fault (F6): under 70% of target for 20 ms.'}</p>`}
+function instS5(o){const a=Math.min(o.u,1.2)/1.2,ang=Math.PI*(1-a),cx=150,cy=130,r=105,nx=cx+r*.9*Math.cos(ang),ny=cy-r*.9*Math.sin(ang),lim=Math.PI*(1-1/1.2);
+ const arc=(a0,a1,c,w)=>`<path d="M${cx+r*Math.cos(a0)} ${cy-r*Math.sin(a0)}A${r} ${r} 0 0 1 ${cx+r*Math.cos(a1)} ${cy-r*Math.sin(a1)}" stroke="${c}" stroke-width="${w}" fill="none"/>`;
+ const over=o.u>1;let g=`<svg viewBox="0 0 300 160" style="width:100%;max-width:320px;height:auto">${arc(Math.PI,lim,'var(--panel2)',18)}${arc(lim,0,'color-mix(in srgb,var(--fault) 30%,transparent)',18)}${arc(Math.PI,ang,over?'var(--fault)':o.u>.95?'var(--warn)':'var(--hc)',18)}
+ <line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="7" fill="var(--ink)"/><text x="${cx+r*Math.cos(lim)}" y="${cy-r*Math.sin(lim)-14}" text-anchor="middle" font-size="12" fill="var(--fault)">100%</text></svg>`;
+ return`<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><div>${g}</div><div><div class="big" style="color:${over?'var(--fault)':'var(--ink)'}">${pct(o.u)}</div><div class="mute">${o.off?'offered to Core 0, before gatekeeping':'Core 0 demand'}</div>
+ <h3 style="margin-top:12px">Log queue ${Math.round(o.q*100)}% full</h3><div class="bar" style="height:16px;position:relative;width:220px"><i style="width:${o.q*100}%;background:${o.q>=.75?'var(--warn)':'var(--sc)'}"></i></div><div class="mute" style="font-size:13px">Alarm at 75%, 64 of 1,024 slots kept for faults</div></div></div>
+ <h3 style="margin-top:8px">Core 0, first 100 ms (${o.g==='normal'?'normal set':o.g==='slow'?'1.35× slower, full set':'1.35× slower, degraded set'})</h3><div class="gfig s"><svg id="s5g"></svg></div><p class="note">Red × marks a missed deadline.</p>`}
+const FLASH=[['Boot + 2 boot records',1,'var(--chip2)'],['Slot 0',8,'var(--hc)'],['Slot 1',8,'var(--sc)'],['Recovery image',4,'var(--nc)'],['Calibration',1,'var(--irq)'],['Diagnostic journal',4,'#7C8C93'],['Spare',6,'var(--idle)']];
+function instS6(o){const stC=o.st==='Confirmed'?'ok':o.st==='Verified'?'on':o.st.startsWith('Trial')?'warn':o.st==='Writing'?'on':'';
+ const cells=Array.from({length:80},(_,k)=>{const mb=(k+1)*64/1024;let c='';if(mb<=o.mb||(o.torn&&k===48))c=o.st==='Confirmed'||o.st==='Verified'||o.st.startsWith('Trial')?'v':'f';if(o.torn&&k===48)c='t';return`<i class="${c}" ${o.torn&&k===48?'data-tip="Chunk 49 may be torn"':''}></i>`}).join('');
+ const nb=Math.max(...o.b);
+ return`<div class="memstrip" style="height:30px">${FLASH.map(p=>`<i data-tip="${p[0]}: ${p[1]} MiB" style="width:${p[1]/32*100}%;background:${p[2]}"></i>`).join('')}</div><div class="fingers"></div>
+ <div class="glegend" style="margin-top:6px">${FLASH.map(p=>`<span><i style="background:${p[2]}"></i>${p[0]} ${p[1]}</span>`).join('')}</div>
+ <div class="kpis"><div><b>2026.44</b><span>Slot 0, confirmed, never written</span></div><div><b>${f(o.mb,1)} / 5 MiB</b><span>Slot 1 2026.47 <span class="pill ${stC}">${o.st}</span></span></div><div><b>${o.boot<0?'—':o.boot===0?'Slot 0':'Slot 1'}</b><span>${o.boot<0?'no power':'boots from'}</span></div></div>
+ <p class="mute" style="margin:6px 0">Slot 1 in 64 KiB chunks</p><div class="cells" style="grid-template-columns:repeat(20,minmax(0,1fr))">${cells}</div>
+ <div class="bcb">${o.b.map((v,k)=>`<div class="${v===nb?'new':''}"><span class="mute">Boot record copy ${k+1}</span><b>${v}</b><span class="mute">${v===nb?'newest valid, decides the boot':'older copy, kept as backup'}</span></div>`).join('')}</div>
+ <p class="note">If power fails while a boot record is written, its CRC fails and the other copy decides. If all 3 tries fail, Slot 1 becomes INVALID and Slot 0 boots again (OTA_ROLLBACK).</p>`}
+const INST=[o=>instS1(o),instS2,instS3,instS4,instS5,instS6];
+
+/* ---------- player ---------- */
+let cur=0,si=0,timer=null;
+function stateAt(sc,i){const c={},k={...sc.base.cock},act=new Set(sc.steps[i].a||[]);COMPS.forEach(x=>c[x]='idle');Object.assign(c,sc.base.c||{});
+ for(let j=0;j<=i;j++){const st=sc.steps[j];if(st.all)COMPS.forEach(x=>c[x]=st.all);Object.assign(c,st.c||{});Object.assign(k,st.k||{})}
+ let iv;for(let j=i;j>=0;j--)if(sc.steps[j].i!==undefined){iv=sc.steps[j].i;break}return{c,k,act,iv}}
+function render(){const sc=SC[cur],st=sc.steps[si],S=stateAt(sc,si);
+ for(const id of COMPS){const el=$('c-'+id);el.dataset.s=S.c[id]==='off'?'off':S.act.has(id)?'on':S.c[id]}
+ const dead=!!S.k.off;$('dark').setAttribute('opacity',dead?.55:0);
+ document.querySelectorAll('.wire').forEach(w=>w.classList.toggle('off',dead));
+ const fl=dead?[]:[...(st.fl||[])];if(!dead&&!fl.some(x=>x.w==='xchk'))fl.push({w:'xchk'});
+ fanSpin=!!st.spin&&!dead&&!RM.matches;setFlows(fl);
+ cockpit(S.k);$('clock').textContent=st.t;
+ $('steps').querySelectorAll('li').forEach((li,k)=>{li.className=k===si?'now':k<si?'past':''});
+ $('nowtext').textContent=st.x;$('stepn').textContent=`Step ${si+1} of ${sc.steps.length}. Use the arrow keys or tap a time to jump.`;
+ $('prog').innerHTML=sc.steps.map((_,k)=>`<i class="${k<=si?'d':''}"></i>`).join('');
+ $('bPrev').disabled=si===0;$('bNext').disabled=si===sc.steps.length-1;
+ $('inst').innerHTML=INST[cur](S.iv);if(cur===4){lastG=S.iv.g;requestAnimationFrame(drawS5)}}
+let lastG='normal';function drawS5(){const el=$('s5g');if(el&&cur===4)drawGantt(el,MODES[lastG].set(),sim(lastG),0,100)}
+function loadScenario(n){stop();cur=n;si=0;const sc=SC[n];$('scTitle').textContent=sc.title;$('scSetup').textContent=sc.setup;$('instTitle').textContent=sc.inst;
+ $('steps').innerHTML=sc.steps.map((s,k)=>`<li><button data-k="${k}" aria-label="Step ${k+1}: ${esc(s.t)}">${s.t}</button></li>`).join('');
+ document.querySelectorAll('#picker a').forEach((a,k)=>a.toggleAttribute('aria-current',k===n));render()}
+function stop(){clearInterval(timer);timer=null;$('bPlay').textContent='Play'}
+function play(){if(timer){stop();return}if(si===SC[cur].steps.length-1){si=0;render()}$('bPlay').textContent='Pause';
+ timer=setInterval(()=>{if(si<SC[cur].steps.length-1){si++;render()}if(si===SC[cur].steps.length-1)stop()},3200)}
+$('picker').innerHTML=SC.map(s=>`<a href="#s${s.n}"><b>${s.n}</b><span>${s.name}</span></a>`).join('');
+$('steps').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(b){stop();si=+b.dataset.k;render()}});
+$('bPlay').onclick=play;$('bNext').onclick=()=>{stop();si=Math.min(si+1,SC[cur].steps.length-1);render()};$('bPrev').onclick=()=>{stop();si=Math.max(si-1,0);render()};$('bRe').onclick=()=>{stop();si=0;render()};
+document.addEventListener('keydown',e=>{if(!$('v-scen').classList.contains('on')||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+ if(e.key==='ArrowRight'){e.preventDefault();$('bNext').click()}else if(e.key==='ArrowLeft'){e.preventDefault();$('bPrev').click()}else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play()}});
+
+/* ---------- hardware ---------- */
+function board(content){return`<rect x="6" y="6" width="708" height="318" rx="16" fill="var(--pcb)"/>${[[24,24],[696,24],[24,306],[696,306]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="8" fill="var(--bg)" stroke="var(--pin)" stroke-width="3"/>`).join('')}${content}`}
+function pkg(x,y,w,h,l1,l2,sides='tb',n){return`${[...sides].map(sd=>pins(x,y,w,h,sd,n||(sd==='l'||sd==='r'?Math.floor(h/12):Math.floor(w/12)),7)).join('')}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="var(--chip)"/><circle cx="${x+9}" cy="${y+9}" r="3" fill="var(--chip2)"/><text class="on-chip" x="${x+w/2}" y="${y+h/2-1}" text-anchor="middle">${l1}</text><text class="on-chip2" x="${x+w/2}" y="${y+h/2+16}" text-anchor="middle">${l2}</text>`}
+function traces(list){return list.map(d=>`<path d="${d}" stroke="var(--trace)" stroke-width="3" fill="none"/>`).join('')}
+$('hwCtrl').innerHTML=board(traces(['M250 120H300','M250 210H300','M250 90C380 40 480 60 500 85','M250 250C400 300 470 230 500 215','M570 100H620','M570 160H620','M570 230H620'])+
+ `<g data-tip="Microcontroller: two 400 MHz cores, memory protection unit (MPU) enforced by the microkernel">${pins(60,60,190,190,'t',14,8)+pins(60,60,190,190,'b',14,8)+pins(60,60,190,190,'l',14,8)+pins(60,60,190,190,'r',14,8)}<rect x="60" y="60" width="190" height="190" rx="6" fill="var(--chip)"/><text class="on-chip2" x="74" y="82">CTRL microcontroller</text>
+ <rect x="86" y="92" width="138" height="132" rx="4" fill="#33403F"/><rect x="96" y="102" width="56" height="86" rx="3" fill="var(--hc)"/><rect x="158" y="102" width="56" height="86" rx="3" fill="var(--sc)"/>
+ <text class="on-chip" x="124" y="140" text-anchor="middle">Core 0</text><text class="on-chip2" x="124" y="158" text-anchor="middle">400 MHz</text><text class="on-chip" x="186" y="140" text-anchor="middle">Core 1</text><text class="on-chip2" x="186" y="158" text-anchor="middle">400 MHz</text>
+ <rect x="96" y="194" width="118" height="22" rx="3" fill="#56636A"/><text class="on-chip2" x="155" y="210" text-anchor="middle" fill="#fff">MPU and interrupt controller</text></g>`+
+ `<g data-tip="ECC SRAM, 8 MiB: all task stacks, queues and buffers, allocated before driving">${pkg(300,90,160,60,'SRAM','8 MiB ECC')}</g><g data-tip="Flash, 32 MiB: two firmware slots, recovery image, calibration, diagnostic journal">${pkg(300,180,160,60,'Flash','32 MiB')}</g>`+
+ `<g data-tip="CAN-FD transceiver to the motion bus: pedal, brake ECU, steering">${pkg(500,72,70,46,'CAN-FD','motion','tb',4)}</g><g data-tip="CAN-FD transceiver to the aero bus: fan and wing">${pkg(500,136,70,46,'CAN-FD','aero','tb',4)}</g><g data-tip="Ethernet PHY to the display computer and the peer channel">${pkg(500,200,70,46,'Ethernet','PHY','tb',4)}</g>`+
+ `<rect x="620" y="70" width="70" height="186" rx="6" fill="#1B2226"/>${Array.from({length:24},(_,k)=>`<circle cx="${637+(k%3)*18}" cy="${86+Math.floor(k/3)*21}" r="4" fill="var(--pin)"/>`).join('')}<text class="on-chip2" x="655" y="276" text-anchor="middle" fill="#fff">Harness</text>`+
+ `<text class="on-chip2" x="60" y="296" fill="#CFE0DA">Proposed hardware (Class C): sizes the timing model, not a real part number</text>`);
+$('hwHmi').innerHTML=board(traces(['M240 120H290','M240 200H290','M240 150C380 40 470 60 500 100','M240 230C400 300 470 240 500 230'])+
+ `<g data-tip="Display SoC with MMU and IOMMU. A type-1 hypervisor pins each VM to its own cores and memory.">${pins(50,60,190,190,'t',14,8)+pins(50,60,190,190,'b',14,8)+pins(50,60,190,190,'l',14,8)+pins(50,60,190,190,'r',14,8)}<rect x="50" y="60" width="190" height="190" rx="6" fill="var(--chip)"/><text class="on-chip2" x="64" y="82">Display SoC</text>
+ <rect x="68" y="92" width="154" height="26" rx="3" fill="#56636A"/><text class="on-chip2" x="145" y="110" text-anchor="middle" fill="#fff">Type-1 hypervisor</text>
+ <rect x="68" y="124" width="72" height="104" rx="3" fill="var(--hc)"/><rect x="150" y="124" width="72" height="104" rx="3" fill="var(--nc)"/>
+ <text class="on-chip" x="104" y="166" text-anchor="middle">VM1</text><text class="on-chip2" x="104" y="184" text-anchor="middle" fill="#fff">cluster RTOS</text><text class="on-chip" x="186" y="166" text-anchor="middle">VM2</text><text class="on-chip2" x="186" y="184" text-anchor="middle" fill="#fff">Linux</text></g>`+
+ [0,1,2,3].map(k=>`<g data-tip="DRAM package, 2 GiB (4 × 2 = 8 GiB)">${pkg(290+(k%2)*100,70+Math.floor(k/2)*100,86,74,'DRAM','2 GiB','tb',6)}</g>`).join('')+
+ `<g data-tip="Storage, 64 GiB: signed slots, recovery, diagnostics, track telemetry, update staging">${pkg(500,70,170,80,'Storage','64 GiB','lr')}</g>`+
+ [['Left display',0],['Right display',1],['Center screen',2]].map(([l,k])=>`<rect x="${500+k*58}" y="200" width="50" height="62" rx="4" fill="#1B2226"/>${[0,1,2,3,4,5].map(j=>`<rect x="${506+k*58+(j%2)*20}" y="${208+Math.floor(j/2)*16}" width="14" height="8" fill="var(--pin)"/>`).join('')}<text class="on-chip2" x="${525+k*58}" y="280" text-anchor="middle" fill="#fff">${l.split(' ')[0]}</text>`).join('')+
+ `<text class="on-chip2" x="50" y="296" fill="#CFE0DA">Proposed hardware (Class C)</text>`);
+function memMap(id,parts,unit,tot){const C=['var(--chip2)','var(--hc)','var(--sc)','#4FA79A','var(--nc)','var(--irq)','#6E8FB0','#8C9AA0','#C79A3A','var(--idle)'];
+ $(id).innerHTML=`<div class="memstrip">${parts.map((p,k)=>`<i data-tip="${p[0]}: ${f(p[1])} ${unit}" style="width:${p[1]/tot*100}%;background:${p[2]||C[k%C.length]}"></i>`).join('')}</div><div class="fingers"></div>
+ <div class="memleg">${parts.map((p,k)=>`<span><i class="sw" style="background:${p[2]||C[k%C.length]}"></i><b>${f(p[1])}</b>${p[0]}</span>`).join('')}</div>`}
+const SRAM=[['Kernel, interrupt stacks',512],['Motion tasks',1024],['Aero and energy',1024],['Health and supervisor',512],['Gateway and redundancy',768],['Services (Core 1)',1024],['DMA windows',512],['Kernel queues (LOGQ, VSTATE…)',512],['Diagnostic capture',768],['Unmapped reserve',1536]];
+memMap('memSram',SRAM,'KiB',8192);memMap('memFlash',FLASH,'MiB',32);
+memMap('memDram',[['Hypervisor and device tables',512],['VM1 forward displays',1024],['VM2 center UI, logger, AI',4096],['Display/GPU buffers',1536],['Shared I/O buffers',256],['Reserve',768]],'MiB',8192);
+memMap('memDisk',[['Boot metadata',1],['Software slots A + B',16],['Recovery + settings',3],['Diagnostics',4],['Track telemetry',24],['Update staging',8],['Spare',8]],'GiB',64);
+$('core0').innerHTML=`<div class="rows">${BASE.map(t=>`<div style="grid-template-columns:118px minmax(0,1fr) 70px"><span><i class="sw" style="background:${col(t.cls)}"></i>${t.id}</span><span class="mute">${t.proc}, every ${t.spor?'≥ ':''}${t.T/1000} ms</span><span class="n">${t.C} µs</span></div>`).join('')}</div><div class="glegend" style="margin-top:8px"><span><i style="background:var(--hc)"></i>Hard critical</span><span><i style="background:var(--sc)"></i>Can degrade</span><span><i style="background:var(--nc)"></i>Noncritical</span></div>`;
+const C1=[{id:'XCHECK',T:2000,C:80,D:2000,w:'peer cross-check'},{id:'GATEWAY',T:5000,C:150,D:5000,w:'checks display requests'},{id:'DIAG_ALERT',T:20000,C:200,D:10000,w:'alerts to cluster'},{id:'TELEMETRY_PUB',T:20000,C:1200,D:20000,w:'sends telemetry frames'},{id:'UPDATE_SVC',T:50000,C:3000,D:50000,upd:1,w:'writes flash, update only'},{id:'HMI_MON',T:100000,C:50,D:100000,w:'display computer health'},{id:'DIAG_LOG',T:100000,C:2000,D:100000,w:'diagnostic journal'},{id:'MODE_MGR',T:500000,C:300,D:100000,w:'screens mode requests'}];
+function c1(upd){const set=C1.filter(t=>upd||!t.upd);return set.map((t,i)=>{let W=t.C+30;for(let k=0;k<50;k++){const n=t.C+30+set.slice(0,i).reduce((a,h)=>a+Math.ceil(W/h.T)*h.C,0);if(n===W)break;W=n}return{...t,R:W}})}
+$('core1').innerHTML=`<div class="rows">${C1.map(t=>`<div style="grid-template-columns:140px minmax(0,1fr) 70px"><span>${t.id}</span><span class="mute">${t.w}, every ${t.T/1000} ms</span><span class="n">${f(t.C)} µs</span></div>`).join('')}</div>`;
+
+/* ---------- timing tab ---------- */
+function renderTiming(){const m=$('tMode').value,M=MODES[m],set=M.set(),r=rta(set,M.s),sm=sim(m),u=util(set,M.s),wl=+$('tWin').value;
+ drawGantt($('tGantt'),set,sm,0,wl);
+ $('tNote').textContent=`Demand ${pct(u.tot)}: tasks ${pct(u.task)}, interrupts ${pct(u.irq)}, context switches ${pct(u.sw)}. The 200 ms run used ${pct(sm.busy)} of the CPU with ${sm.miss.length} missed deadline${sm.miss.length===1?'':'s'}.`;
+ $('tTable').innerHTML=`<thead><tr><th>Task</th><th>Process</th><th>Class</th><th class="n">Period</th><th class="n">Deadline</th><th class="n">C µs</th><th class="n">R µs</th><th class="n">R + jitter</th><th class="n">Observed</th><th>Result</th></tr></thead><tbody>`+
+ r.map(t=>`<tr><td>${t.id}</td><td>${t.proc}</td><td>${t.cls} ${t.p}</td><td class="n">${t.T/1000} ms</td><td class="n">${t.D/1000} ms</td><td class="n">${f(t.C*M.s)}</td><td class="n">${f(t.R)}</td><td class="n">${t.spor?'—':f(t.chk)}</td><td class="n">${sm.obs[t.id]!==undefined?f(sm.obs[t.id]):'—'}</td><td class="${t.ok?'pass':'fail'}">${t.ok?'✓ pass':'✗ fail'}</td></tr>`).join('')+`</tbody>`}
+$('gLeg').innerHTML=[['HC','Hard critical'],['SC','Can degrade'],['NC','Noncritical'],['IRQ','Interrupt']].map(([k,l])=>`<span><i style="background:${col(k)}"></i>${l}</span>`).join('')+`<span><i style="background:var(--idle)"></i>Idle</span><span style="color:var(--fault);font-weight:700">× missed deadline</span>`;
+$('tMode').onchange=renderTiming;$('tWin').onchange=renderTiming;
+function renderCheck(){const n=util(BASE,1),s=util(BASE,1.35),dg=util(MODES.deg.set(),1.35),r=rta(BASE,1),rs=rta(BASE,1.35),rd=rta(MODES.deg.set(),1.35),sm=sim('normal');
+ const d=c1(0),uu=c1(1),U=x=>x.reduce((a,t)=>a+t.C/t.T,0);
+ const rows=[['Core 0 demand',pct(n.tot),'86.024%'],['Deadlines passing',`${r.filter(x=>x.ok).length} / 13`,'13 / 13'],...r.map((t,i)=>[`R ${t.id} (µs)`,f(t.R),f(REP.R[i])]),
+ ['TRC_CTRL iterations',r[4].steps.map(x=>f(x)).join(' → '),'560 → 1,783 → 1,818 → 1,818'],['200 ms trace CPU use',pct(sm.busy),'86.024%'],['200 ms trace misses',String(sm.miss.length),'0'],
+ ...BASE.map((t,i)=>[`Observed max ${t.id} (µs)`,f(sm.obs[t.id]),f(REP.obs[i])]),['1.35× full set demand',pct(s.tot),'113.499%'],['1.35× failures',rs.filter(x=>!x.ok).map(x=>x.id).join(', '),'THM_CTRL, TLM_PUB, LOG_CTRL'],
+ ['Degraded set demand',pct(dg.tot),'95.649%'],['Degraded THM_CTRL (ms)',f(rd.find(x=>x.id==='THM_CTRL').chk/1000,3),'19.218'],['Burst offered load',pct(n.tot+.198+.09),'114.824%'],
+ ['Brake path (ms)',f(BRAKE.reduce((a,b)=>a+b[1],0),3),'1.917'],['Track decision (ms)',f(TRACK.reduce((a,b)=>a+b[1],0),3),'37.110'],
+ ['CTRL SRAM (KiB)',f(SRAM.reduce((a,b)=>a+b[1],0)),'8,192'],['CTRL flash (MiB)',f(FLASH.reduce((a,b)=>a+b[1],0)),'32'],['Telemetry (B/s)',f((24*4*500+200*4*10)*1.1),'61,600'],['Telemetry per hour (MB)',f((24*4*500+200*4*10)*1.1*3600/1e6,2),'221.76'],
+ ['Core 1 driving',f(U(d)*100,2)+'%','16.11%'],['Core 1 updating',f(U(uu)*100,2)+'%','22.11%'],['GATEWAY R (ms)',f(d[1].R/1000,2),'0.26'],['MODE_MGR R (ms)',f(d.find(x=>x.id==='MODE_MGR').R/1000,2),'4.17'],['Outage ring (s)',f(256/8),'32']];
+ let ok=0;$('chkTab').innerHTML=`<thead><tr><th>Quantity</th><th class="n">Computed here</th><th class="n">In the report</th><th>Match</th></tr></thead><tbody>`+rows.map(x=>{const m=x[1]===x[2];ok+=m;return`<tr><td>${x[0]}</td><td class="n">${x[1]}</td><td class="n">${x[2]}</td><td class="${m?'pass':'fail'}">${m?'✓':'✗'}</td></tr>`}).join('')+`</tbody>`;
+ $('chkHead').textContent=`Report check: ${ok} of ${rows.length} values match`}
+
+/* ---------- home and boot ---------- */
+function runBoot(){$('home').classList.remove('leaving')}
+$('enter').addEventListener('click',e=>{e.preventDefault();if(RM.matches){location.hash='s1';return}$('home').classList.add('leaving');setTimeout(()=>{location.hash='s1'},560)});
+/* ---------- routing ---------- */
+function route(){const h=location.hash.slice(1)||'home';const m=/^s([1-6])$/.exec(h);const v=m?'scen':h==='hardware'?'hardware':h==='timing'?'timing':h==='home'?'home':'scen';document.body.dataset.view=v;if(v==='home')runBoot();else scrollTo(0,0);
+ document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
+ document.querySelectorAll('.views a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.v===v));
+ if(v==='scen'){const n=m?+m[1]-1:0;if(n!==cur||!$('steps').children.length)loadScenario(n);else render()}else stop();
+ if(v==='timing'){requestAnimationFrame(renderTiming);renderCheck()}}
+addEventListener('hashchange',route);
+new ResizeObserver(()=>{if($('v-timing').classList.contains('on'))renderTiming();drawS5()}).observe(document.body);
+cur=-1;route();
+}
+</script>
+</body>
+</html>
